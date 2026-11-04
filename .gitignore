@@ -8,8 +8,5 @@ app/public/js/
 .npm-cache/
 *.tsbuildinfo
 
-# trail (outil de Claude Code) : réglages, hooks, skill et learnings (.trail/) sont
-# partagés dans le dépôt ; seuls la carte du code (graft/, régénérée par `trail build`)
-# et les réglages personnels de Claude Code restent locaux
-/graft/
+# Réglages personnels de Claude Code (locaux)
 /.claude/settings.local.json
