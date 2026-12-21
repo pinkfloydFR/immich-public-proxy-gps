@@ -38,6 +38,35 @@ declared size on arrival and counts the bytes as they stream. The smallest value
 A reverse proxy or CDN in front of the service can have a lower limit of its own. See
 [Request size limits](/visitor-uploads#request-size-limits).
 
+## `chunkSize`
+
+**Type:** `int` · **Default:** `0`
+
+Send files larger than this in chunks of this many MB, for a reverse proxy or CDN that limits the size of each request.
+`0` sends every file as one request. Behind Cloudflare, which refuses requests over 100 MB, keep it below `100`,
+for example `50`. Smaller chunks lose less when a visitor's connection drops; larger ones take fewer requests:
+
+```json
+{
+  "ipp": {
+    "upload": {
+      "maxFileSize": 2048,
+      "chunkSize": 50
+    }
+  }
+}
+```
+
+The chunks are not stored: the service opens one upload to Immich when the file starts and streams each chunk into
+it, so Immich still receives the file as one upload. A chunk that is cut off is continued from the last byte that
+arrived. The size, type, rate limit and byte budget checks apply once per file, as for a file sent whole.
+
+Each chunk's worth of new bytes must arrive within 5 minutes, or within as long as one chunk takes at 0.5 Mbit/s if
+that is longer. Immich gets the same time to answer after the last byte. An upload that misses either is cancelled and
+its byte budget released. Each share can have 20 chunked uploads in progress at once; the page waits a minute and
+retries a file that would be the 21st. A restart of the service interrupts the uploads in progress; the page shows
+them as failed with a retry button.
+
 ## `rateLimit`
 
 **Type:** `int` · **Default:** `60`
@@ -47,8 +76,10 @@ wait, and the page sends the file again after it, up to three tries. A wait of m
 failure with a retry button instead. `0` turns the limit off. A request the service refuses, for example for its
 size or type, does not count.
 
-The address is the one that connects to the service. Behind a reverse proxy every visitor has the proxy's address, so
-the limit covers each share as a whole.
+The service counts files by the IP address that a request comes from. If the service is behind a reverse proxy, every
+request comes from the proxy's IP address, so the service cannot tell one visitor from another. All visitors of a
+share then use the same count. To give each visitor their own count, set
+[`trustProxy`](/config/ipp-options#trustproxy).
 
 ## `byteBudget`
 
@@ -65,8 +96,8 @@ connection cannot hold the budget. The page retries a dropped upload.
 
 **Type:** `string` · **Default:** `"ipp_upload_"`
 
-Added to the start of every stored filename: `IMG_0042.jpg` is stored as `ipp_upload_IMG_0042.jpg`. The prefix is
-what an Immich workflow can match on; see [Tag uploaded photos](/tag-and-review-uploads#tag-uploaded-photos). Set it to `""`
+Added to the start of every stored filename: `IMG_0042.jpg` is stored as `ipp_upload_IMG_0042.jpg`. The prefix is what
+an Immich workflow can match on; see [Tag uploaded photos](/tag-and-review-uploads#tag-uploaded-photos). Set it to `""`
 to store the visitor's filename unchanged.
 
 ## `notice`
@@ -186,12 +217,16 @@ How long to wait for the notification URL to answer, in milliseconds.
 
 ## Shared options
 
-The service also reads two IPP options, with the same meaning:
+The service also reads four IPP options, with the same meaning:
 
 - [`allowSlugLinks`](/config/ipp-options#allowsluglinks). When `false`, the upload page is not served at `/s/<slug>`
   either.
 - [`customInvalidResponse`](/config/ipp-options#custominvalidresponse). The status code, redirect, `null` and `false`
   forms all apply. There is no `invalidRequestHandler.js` to replace in the upload image.
+- [`trustProxy`](/config/ipp-options#trustproxy). Count the reverse proxies in front of the upload container, which
+  can differ from the number in front of IPP.
+- [`unlockRateLimit`](/config/ipp-options#unlockratelimit). The service has its own password page and keeps its own
+  count of wrong passwords.
 
 `responseHeaders` is not read. Every response from the service other than its static assets carries
 `Cache-Control: no-store`, and none carries a CORS header.

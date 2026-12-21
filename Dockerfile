@@ -22,8 +22,11 @@ RUN npm run build --workspace=shared --workspace=app
 
 # Production tree with @ipp/core dereferenced from its workspace symlink into a
 # real folder (cp -L), so the runner's /app is self-contained. The apps'
-# workspace link goes first: the runner has IPP at /app.
+# workspace link goes first: the runner has IPP at /app. --omit=dev alone keeps
+# any dev package that another workspace uses in production, so the
+# devDependencies leave the manifest first.
 RUN rm -rf node_modules \
+    && npm pkg delete devDependencies --workspace=app \
     && npm ci --workspace=app --omit=dev \
     && rm -rf node_modules/immich-public-proxy node_modules/.bin/immich-public-proxy* \
     && cp -rL node_modules /ipp/prod_modules \

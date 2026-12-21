@@ -10,6 +10,7 @@ import {
   authHeaders,
   buildUrl,
   cachedPromise,
+  copyUnlock,
   fetchSharedLink,
   getConfigOption,
   getNumericConfigOption,
@@ -18,9 +19,7 @@ import {
   log,
   Password,
   renderPage,
-  request,
   respondToInvalidRequest,
-  storeUnlock,
   TtlLruCache
 } from '@ipp/core'
 import { ImageSize, IncomingShareRequest, TimelineBucket, TimelineBucketAssets } from './types'
@@ -29,6 +28,7 @@ import { displayOrder } from './gallery/order'
 import { assetBuffer } from './stream/asset'
 import { downloadAll } from './stream/download'
 import { gallery } from './gallery/builder'
+import { isPanorama } from './gallery/exif'
 import { Response } from 'express-serve-static-core'
 import { h } from 'preact'
 
@@ -81,7 +81,7 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
   addResponseHeaders(res)
 
   // Check that the key is a valid format
-  if (!isKey(req.key)) {
+  if (!isKey(req.key, req.keyType)) {
     respondToInvalidRequest(res, 404, 'Wrong key format ' + req.key)
     return
   }
@@ -104,10 +104,9 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
 
   // Password required - show the visitor the password page
   if (sharedLinkRes.passwordRequired) {
-    // `req.key` is already sanitised at this point, but it never hurts to be explicit
-    const shareKey = req.key.replace(/[^\w-]/g, '')
     res.send(renderPage(h(Password, {
-      shareKey,
+      shareKey: req.key,
+      keyType: req.keyType || KeyType.key,
       notifyInvalidPassword: !!req.password
     })))
     return
@@ -120,9 +119,7 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
   const link = sharedLinkRes.link
 
   // If this was a password-protected slug link, we need to also store session information for the ID-based key
-  if (req.password && req.req.session && !req.req.session[link.key]) {
-    storeUnlock(req.req, link.key, req.password)
-  }
+  if (req.password) copyUnlock(req.req, req.key, link.key)
 
   // Everything is ok - output the shared link data
 
@@ -134,8 +131,9 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
     log('Serving link ' + req.key)
     const asset = link.assets[0]
     // Photos default to a direct image unless `singleImage` opts into a gallery;
-    // videos default to a gallery unless `singleVideo` is explicitly disabled.
-    const directImage = asset.type === AssetType.image && !getConfigOption('ipp.gallery.singleImage')
+    // a 360 photo always gets the gallery, as the bare image shows flat.
+    // Videos default to a gallery unless `singleVideo` is explicitly disabled.
+    const directImage = asset.type === AssetType.image && !isPanorama(asset) && !getConfigOption('ipp.gallery.singleImage')
     const directVideo = asset.type === AssetType.video && !getConfigOption('ipp.gallery.singleVideo', true)
     if ((directImage || directVideo) && !req.password) {
       // Output the asset directly rather than a gallery page, unless it's a
@@ -164,7 +162,8 @@ export async function handleShareRequest (req: IncomingShareRequest, res: Respon
  * cache immediately so a transient Immich blip doesn't poison the cache.
  */
 export function getShareByKey (key: string, password?: string, keyType: KeyType = KeyType.key): Promise<SharedLinkResult> {
-  const cacheKey = `${keyType}:${key}:${password ?? ''}`
+  // JSON, as a slug can contain a colon
+  const cacheKey = JSON.stringify([keyType, key, password ?? ''])
   // A `{ valid: false }` result is a truthy object, so the default eviction
   // rule wouldn't drop it - key off `.valid` explicitly.
   return cachedPromise(shareCache, cacheKey, () => fetchShareByKey(key, password, keyType), (result) => !!result?.valid)
@@ -274,6 +273,7 @@ function timelineBucketToAssets (bucket: TimelineBucketAssets): Asset[] {
   for (let i = 0; i < count; i++) {
     const { width, height } = ratioToDimensions(bucket.ratio?.[i])
     const fileCreatedAt = bucket.fileCreatedAt?.[i]
+    const projectionType = bucket.projectionType?.[i]
     assets.push({
       id: bucket.id[i],
       key: '',
@@ -288,6 +288,8 @@ function timelineBucketToAssets (bucket: TimelineBucketAssets): Asset[] {
       thumbhash: bucket.thumbhash?.[i] || undefined,
       livePhotoVideoId: bucket.livePhotoVideoId?.[i] || undefined,
       visibility: bucket.visibility?.[i],
+      // Only the projection, so the lightbox can offer the 360 viewer
+      exifInfo: projectionType ? { projectionType } : undefined,
       width,
       height,
       needsDetail: true
@@ -368,21 +370,6 @@ export function fetchAssetDetail (asset: Asset): Promise<Asset | undefined> {
     if (!res.ok) return undefined
     return await res.json() as Asset
   })
-}
-
-/**
- * Get the content-type of a video, for the lightbox <video> element. Undefined
- * when Immich can't serve it, so one missing video doesn't break the share #119
- */
-export async function getVideoContentType (asset: Asset): Promise<string | undefined> {
-  const headers = await authHeadersForAsset(asset)
-  const data = await request(buildUrl('/assets/' + encodeURIComponent(asset.id) + '/video/playback', {
-    [asset.keyType]: asset.key
-  }), { headers })
-  if (!(data instanceof globalThis.Response)) return undefined
-  // Only the header is needed; an unread body keeps the whole video download open
-  await data.body?.cancel()
-  return data.headers.get('Content-Type') || undefined
 }
 
 /**

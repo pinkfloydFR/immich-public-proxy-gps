@@ -52,6 +52,7 @@ export const LABELS: Record<string, string> = {
   'ipp.gallery.singleVideo': 'Gallery page for a single video',
   'ipp.gallery.singleItemAutoOpen': 'Open single items in the lightbox',
   'ipp.shareCacheTime': 'Share cache time (seconds)',
+  'ipp.unlockRateLimit': 'Unlock rate limit (wrong passwords in 10 minutes)',
   'ipp.gallery.cacheTime': 'Cache time (seconds)',
   'ipp.lightbox.autoPlayVideos': 'Autoplay videos',
   'ipp.showMetadata.exif.dateTimeOriginal': 'Date taken',
@@ -60,6 +61,7 @@ export const LABELS: Record<string, string> = {
   'ipp.upload.maxFileSize': 'Max file size (MB)',
   'ipp.upload.rateLimit': 'Rate limit (files per minute)',
   'ipp.upload.byteBudget': 'Byte budget (MB per hour)',
+  'ipp.upload.chunkSize': 'Chunk size (MB)',
   'ipp.upload.notifyTimeout': 'Notify timeout (ms)'
 }
 

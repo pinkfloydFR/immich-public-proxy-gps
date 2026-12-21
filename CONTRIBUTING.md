@@ -10,7 +10,7 @@ Immich Public Proxy (IPP) exists to share Immich photos publicly without exposin
 
 **Read-only access to Immich. This is non-negotiable.** IPP must never modify Immich, its data, or its files. It does not use an Immich API key. The only Immich endpoints it calls are the ones reachable via a public share key. This rule rules out a large class of feature requests; see "What will not be accepted" below.
 
-**The one write path lives in its own image.** Visitor uploads are the single exception, and they live in `upload-app/` (the `immich-public-proxy-upload` image), which operators add only if they want it. The upload service writes with the visitor's share key, so Immich enforces the share's "Allow public user to upload" toggle; it still has no API key and no state, and its only Immich write is `POST /assets` in `upload-app/src/forward.ts`. `app/` and `@ipp/core` stay read-only: no code that accepts a file or writes to Immich goes there.
+**The one write path lives in its own image.** Visitor uploads are the single exception, and they live in `upload-app/` (the `immich-public-proxy-upload` image), which operators add only if they want it. The upload service writes with the visitor's share key, so Immich enforces the share's "Allow public user to upload" toggle; it still has no API key and no persistent state (only the chunked uploads in progress, in memory), and its only Immich write is `POST /assets` in `upload-app/src/forward.ts`. `app/` and `@ipp/core` stay read-only: no code that accepts a file or writes to Immich goes there.
 
 **Stateless.** No database, no user accounts, no long-lived secrets beyond an encrypted cookie session for share passwords. Avoid adding persistent state. If you think you need a cache, estimate the real cost of not having it first.
 
@@ -31,7 +31,7 @@ Request flow for a typical share URL like `https://proxy.example.com/share/<key>
 The repo is an npm workspace with three packages: `shared/` is `@ipp/core`, the read-side code both apps share; `app/` is IPP itself; and `upload-app/` is the optional upload service, the only code that writes to Immich. Run `npm install` at the root; there is one lockfile.
 
 ```
-.github/workflows/        ci.yaml builds and pushes both Docker images on v* tags; docs.yaml deploys the docs site
+.github/workflows/        test.yaml lints, builds and tests every pull request and push to main; ci.yaml builds and pushes both Docker images on v* tags; docs.yaml deploys the docs site
 package.json              Workspace root: scripts that delegate to the workspaces; no dependencies
 package-lock.json         The one lockfile for every workspace
 .eslintrc                 Lint config for every workspace
@@ -43,12 +43,15 @@ shared/                   @ipp/core - read-side only, knows nothing about galler
     immich/share.ts       fetchSharedLink, password login + token cache, auth headers, title, slug-link gate
     config/loader.ts      loadConfig() reads env / file; the app passes its default path
     config/access.ts      getConfigOption() reads the loaded config
+    config/validate.ts    Startup warnings for config keys the app will not read: unknown, renamed, or the wrong shape
+    config/renamed.ts     The pre-4.0 key names and their current ones, in step with docs/config/upgrading.md
     http.ts               Operator-configured and no-store response headers, abortOnClose, asyncHandler, CORE_PUBLIC_DIR
+    proxy.ts              ipp.trustProxy: which reverse proxies may report the visitor's address
     invalidRequest.ts     The 404 policy (never cached), errorHandler, and setInvalidRequestHandler for the app's own handler file
-    session.ts            Cookie session, decodeCookie, unlock handler, invalid-password response
+    session.ts            Cookie session, decodeCookie, the unlock handler with its limit on wrong passwords, invalid-password response
     encrypt.ts            Cookie-session encryption for password-protected shares
     version.ts            App version from APP_VERSION or the app's package.json
-    utils/                log, sanitize (filenames), text (escaping), ttlLruCache, webStream (incl. streaming request bodies)
+    utils/                log, sanitize (filenames), text (escaping), ttlLruCache, windowBudget (rate limits), webStream (incl. streaming request bodies)
     view/                 Page renderer, theme script, password page
   public/                 Static assets both apps serve: pico, Inter font, favicon, theme.css (tokens, page base, page header)
   tests/                  Vitest unit tests for core
@@ -58,6 +61,8 @@ app/
   tsconfig.json           Server TypeScript config (compiles src/ to dist/; references shared/)
   tsconfig.client.json    Client TypeScript config (compiles src/client/ + src/shared/ to public/js/)
   vitest.config.ts        Unit-test runner config; aliases @ipp/core to its source
+  scripts/
+    vendor-panorama.mjs   Rebuilds the vendored 360 viewer bundle; run by hand after a version change
   src/
     index.ts              Express setup and routes
     immich.ts             Share lookup with album enumeration and cache, asset detail, IPP URLs
@@ -74,9 +79,10 @@ app/
       download.ts         Zip pipeline (concurrency-bounded, retry, abort)
     view/                 Gallery and home page Preact SSR templates (.tsx)
     shared/types.ts       Types shared between server SSR and client (GalleryItem, etc.)
-    client/               Client gallery, virtualisation, lightbox, sidebar
+    client/               Client gallery, virtualisation, lightbox, sidebar, and the 360 viewer (panorama.ts, planet.ts)
   public/                 Static assets served as-is
     photoswipe/           Vendored PhotoSwipe v5
+    photo-sphere-viewer/  Vendored Photo Sphere Viewer with three.js, loaded only when a 360 photo opens
     thumbhash/, images/
     style.css, photoswipe-overrides.css
   tests/                  Vitest unit tests for IPP
@@ -89,7 +95,7 @@ upload-app/               immich-public-proxy-upload - one page per share; strea
     gate.ts               The upload permit: the share's Immich toggle and the slug-link gate
     receive.ts            Validates one upload request: rate limit, length, filename, type, byte budget
     forward.ts            The service's only Immich write call: multipart POST /assets under the share key
-    limits.ts             Fixed-window budgets for the rate limit and the byte budget
+    chunked.ts            A large file in chunks: uploads in progress, each feeding one open POST /assets
     filename.ts           Stored filename: sanitised, prefixed, extension kept; and reading the visitor fields back
     notify.ts             Optional JSON webhook per stored file
     tag-uploads.ts        Owner-run CLI that tags uploads by visitor name with the owner's API key; the service never loads it
@@ -118,6 +124,7 @@ The server tsconfig excludes `src/client/`; the client tsconfig only includes `s
 - **Preact** with `preact-render-to-string` for SSR-only templates. No client-side Preact.
 - **PhotoSwipe v5** for the lightbox (vendored under `app/public/photoswipe/`).
 - **thumbhash** for low-res placeholders (vendored).
+- **Photo Sphere Viewer 5** with **three.js** for the 360 viewer, the library that Immich uses. Vendored under `app/public/photo-sphere-viewer/` as one bundle, built by `app/scripts/vendor-panorama.mjs`.
 - **archiver** for streaming "download all" zips.
 - **cookie-session** for password-protected share sessions.
 - **tsx** for running the server in dev with watch + ESM-native imports.
@@ -169,7 +176,7 @@ Beyond unit tests, exercise the gallery end-to-end against a real Immich instanc
 
 ## Conventions for adding code
 
-**Configuration.** New options go in `app/config.json` under the appropriate `ipp.*` namespace, read via `getConfigOption`, and documented on the page for their group under `docs/config/` (see `docs/README.md` for the conventions). `npm test` and the docs build fail until the page matches. Prefer a group toggle plus per-field overrides over a single flat boolean when several related toggles cluster, following the `ipp.showMetadata` pattern. Rename a key only in a major version: the old name simply stops being read (no compatibility shim), and the rename gets a row in Renamed config keys (`docs/config/upgrading.md`) plus a line in that release's upgrade notes.
+**Configuration.** New options go in `app/config.json` under the appropriate `ipp.*` namespace, read via `getConfigOption`, and documented on the page for their group under `docs/config/` (see `docs/README.md` for the conventions). `npm test` and the docs build fail until the page matches. Prefer a group toggle plus per-field overrides over a single flat boolean when several related toggles cluster, following the `ipp.showMetadata` pattern. Rename a key only in a major version: the old name simply stops being read (no compatibility shim), and the rename gets a row in Renamed config keys (`docs/config/upgrading.md`), the same entry in `shared/src/config/renamed.ts` so the startup warning names the new key, plus a line in that release's upgrade notes.
 
 **Privacy of responses.** Always return 404 for invalid or upstream-failed requests. Use `respondToInvalidRequest` from `@ipp/core` rather than crafting ad-hoc error responses; it calls IPP's `invalidRequestHandler`, which index.ts registers at startup. Do not surface Immich status codes or error bodies to the client.
 
@@ -186,6 +193,8 @@ Beyond unit tests, exercise the gallery end-to-end against a real Immich instanc
 Where to put a new function: ask what category of thing it is, not where it gets called from. Share-level policy decisions and share-derived info go in `share.ts`. Per-asset view-model transforms (filename derivation, EXIF whitelisting) go alongside `gallery/builder.ts`. HTTP response setup driven by operator config goes in core's `http.ts`. Streaming pipelines go in `stream/`. If a new function doesn't fit any existing category, prefer adding to the closest existing file over creating a new single-function module - revisit when a real second member of the category appears.
 
 **No client framework, no bundler.** The client is TypeScript compiled file-for-file by `tsc` into plain ES modules served by Express static. Do not introduce a frontend framework (React / Svelte / Vue / Solid) or a bundler (Webpack / Rollup / Vite / Parcel). PhotoSwipe is loaded as ESM directly. Inter-module imports inside `app/src/client/` use `.js` extensions in the source: with no bundler, the browser fetches the compiled `.js` files directly, so the extension has to be present in the import path at runtime. `moduleResolution: bundler` is permissive about extensions in TypeScript-land; the constraint comes from the browser, not the TS config.
+
+The one exception is the vendored 360 viewer. Photo Sphere Viewer imports three.js by its package name, which a browser cannot resolve, so `app/scripts/vendor-panorama.mjs` bundles the two with esbuild into `app/public/photo-sphere-viewer/`. The output is committed and a normal build never runs the script. After a version change of either package, run `npm run vendor:panorama --workspace=app` and commit the result. The first line of the bundle names the three versions that made it.
 
 **Code style.** ESLint standard config. Run lint locally before opening a PR.
 
@@ -211,6 +220,7 @@ Do not push tags as part of a PR; releases are cut by the maintainer.
 For anything non-trivial, open a [Feature Request discussion](https://github.com/alangrainger/immich-public-proxy/discussions/categories/feature-requests) first. The maintainer would rather discuss fit with the read-only/lean philosophy before you spend time on a PR.
 
 - Branch from `main`.
+- Run `npm run lint`, `npm run build` and `npm test` before you push. The same three run on every pull request, and a red run is not reviewed.
 - Update the page under `docs/config/` if you added or changed config keys, following `docs/README.md`.
 - If your change has a user-visible behavior, include a one-line note in the PR description about how to exercise it.
 

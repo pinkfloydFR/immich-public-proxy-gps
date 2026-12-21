@@ -28,7 +28,8 @@ what photos or videos are shared in that share URL.
 If it is a valid share URL, the proxy fetches just those assets via local API and returns them to the visitor as an
 individual image or gallery.
 
-If the shared link has expired, or any of the assets have been put in the Immich trash or the locked folder, it will not return those.
+If the shared link has expired, or any of the assets have been put in the Immich trash or the locked folder, it will not
+return those.
 
 All incoming data is validated and sanitised, and anything unexpected is simply dropped with a 404.
 
@@ -54,9 +55,11 @@ IPP holds to three rules, which also decide which feature requests are accepted:
 - **Small enough to audit.** Because IPP fronts a private photo library, the code stays small enough for someone
   with coding experience to review its security-relevant behaviour.
 
-Feature requests are welcome in [GitHub Discussions](https://github.com/alangrainger/immich-public-proxy/discussions/categories/feature-requests),
-with the goal of keeping IPP as lean as possible. [CONTRIBUTING.md](https://github.com/alangrainger/immich-public-proxy/blob/main/CONTRIBUTING.md)
-lists what will not be accepted.
+Feature requests are welcome in [GitHub
+Discussions](https://github.com/alangrainger/immich-public-proxy/discussions/categories/feature-requests), with the goal
+of keeping IPP as lean as possible.
+[CONTRIBUTING.md](https://github.com/alangrainger/immich-public-proxy/blob/main/CONTRIBUTING.md) lists what will not be
+accepted.
 
 ## Visitor uploads
 
@@ -64,7 +67,8 @@ Visitors to a share can send photos back to it, but only through a second contai
 The IPP container has no code that accepts a file or writes to Immich. If you do not run the upload service, no part
 of IPP can write to Immich.
 
-The upload service follows the same rules as IPP in every other way. It needs no API key and keeps no state. It
+The upload service follows the same rules as IPP in every other way. It needs no API key and stores nothing on disk.
+The only state it keeps is the chunked uploads in progress, in memory, which a restart loses. It
 uploads with the visitor's share key, so Immich itself checks the share's "Allow public user to upload" option on
 every file. It never shows anything from your library, and it streams each file to Immich without storing it.
 

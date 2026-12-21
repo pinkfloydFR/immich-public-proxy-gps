@@ -32,6 +32,8 @@ then the active file is the `config.json` at the repository root.
     "showHomePage": true,
     "motionPhotos": true,
     "shareCacheTime": 120,
+    "trustProxy": 1,
+    "unlockRateLimit": 10,
     "showMetadata": {
       "description": {
         "caption": false,
@@ -78,6 +80,7 @@ then the active file is the `config.json` at the repository root.
       "showDownload": true,
       "mobileArrows": false,
       "autoPlayVideos": false,
+      "panorama": true,
       "options": {}
     }
   }
@@ -166,6 +169,19 @@ How long, in seconds, the proxy keeps a share's list of assets in memory before 
 minimum `1`. Assets added to a share don't show up until this expires; a shorter time means more calls to Immich while
 someone is viewing the share.
 
+### `ipp.trustProxy`
+
+Which reverse proxies IPP believes when they report the visitor's IP in `X-Forwarded-For`. Default: `false`: IPP then
+sees every visitor with the proxy's IP, so the password-attempt limit below is shared by all visitors of a share.
+Deployed value: `1` (a single reverse proxy, Traefik, in front of the container). Never set it higher than the number of
+proxies you really have: visitors could then spoof their IP.
+
+### `ipp.unlockRateLimit`
+
+Wrong passwords accepted per visitor IP and per password-protected share in 10 minutes; after that IPP refuses every
+password from that IP for that share until the window ends. Default: `50` (sized for the shared count when
+`trustProxy` is off). Deployed value: `10`, which is enough for one visitor now that `trustProxy` is set. `0` disables.
+
 ### `ipp.uploadUrl`
 
 Upstream option pointing to its visitor-upload service. **Ignored in this fork**: uploads are disabled and the "Add
@@ -181,7 +197,7 @@ Recommended:
 
 ### `ipp.showHomePage`
 
-Controls whether the home page at `/` and `/share` is shown.
+Controls whether the home page at `/` and `/share` is shown. Deployed value: `false` (no public landing page).
 
 Recommended:
 
@@ -411,6 +427,10 @@ Automatically plays videos when opened.
 Recommended:
 
 - `false` for a less intrusive experience.
+
+### `ipp.lightbox.panorama`
+
+Shows photos that Immich detects as equirectangular panoramas in a 360 viewer in the lightbox. Default: `true`.
 
 ### `ipp.lightbox.options`
 

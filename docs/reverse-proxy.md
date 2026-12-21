@@ -9,11 +9,14 @@ whichever you use.
 - **Terminate TLS** and forward every request to the IPP container on port 3000. The gallery uses relative URLs, so
   no path rewriting is needed, and IPP serves from the root of its hostname or from `/share` and `/s` on a domain it
   shares with Immich.
-- **Match `PUBLIC_BASE_URL`.** Set [`PUBLIC_BASE_URL`](/config/environment-variables#public_base_url) on the IPP
+- **Match `PUBLIC_BASE_URL`.** Set [`PUBLIC_BASE_URL`](/config/environment-variables#public-base-url) on the IPP
   container to the public `https://` address the proxy serves it on. IPP uses it for the `og:image` tag that messaging
   apps read for link previews. Without it, IPP builds that URL from the request it receives, which behind a
   TLS-terminating proxy is plain `http://`. If you must leave it unset, make sure the proxy forwards the original
   `Host` header.
+- **Pass on the visitor's address**, if you want the limits on wrong passwords and on uploads to count each visitor
+  on their own. Every proxy on this page sends it in `X-Forwarded-For` already. IPP ignores that header until
+  [`trustProxy`](/config/ipp-options#trustproxy) says how many proxies are in front of it.
 - **Allow large uploads** only if you run the [upload service](/visitor-uploads). IPP itself needs no request size
   settings. See [Request size limits](/visitor-uploads#request-size-limits).
 

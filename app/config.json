@@ -9,6 +9,8 @@
     "allowSlugLinks": true,
     "uploadUrl": "",
     "shareCacheTime": 120,
+    "trustProxy": false,
+    "unlockRateLimit": 50,
     "showMetadata": {
       "description": {
         "caption": true,
@@ -54,6 +56,7 @@
       "mobileArrows": false,
       "showDownload": true,
       "autoPlayVideos": false,
+      "panorama": true,
       "options": {}
     },
     "customInvalidResponse": false,

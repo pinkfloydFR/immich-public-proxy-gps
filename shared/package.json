@@ -1,6 +1,6 @@
 {
   "name": "@ipp/core",
-  "version": "4.1.2",
+  "version": "4.3.1",
   "private": true,
   "description": "Read-side code shared by Immich Public Proxy and its upload service.",
   "license": "AGPL-3.0",
@@ -15,7 +15,7 @@
     "cookie-session": "^2.1.0",
     "dayjs": "^1.11.13",
     "preact": "^10.29.2",
-    "preact-render-to-string": "^6.7.0",
+    "preact-render-to-string": "^6.8.4",
     "tslib": "^2.8.1"
   },
   "devDependencies": {
